@@ -41,7 +41,14 @@ def route_request(
     req_body: bytes,
     file_folder: str,
 ):
-    encoding = req_headers.get(b"accept-encoding", None)
+
+    encoding_list = req_headers.get(b"accept-encoding", None)
+    encoding = None
+    if encoding_list:
+        list_encoding = [e.strip(b" ") for e in encoding_list.split(b",")]
+        if b"gzip" in list_encoding:
+            encoding = b"gzip"
+
     status_line = b"HTTP/1.1 404 Not Found"
     response_headers: dict[str, str] = {}
     response_body = b""
