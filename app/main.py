@@ -5,15 +5,19 @@ import socket  # noqa: F401
 import threading
 
 
-def read_request(client_socket: socket.socket):
+def read_request(data: bytes):
+    print("test")
     request_headers_list = []
     req_headers: dict[bytes, bytes] = {}
     method = b""
     url_path = b""
     request_line = b""
     req_body = b""
-    if (data := client_socket.recv(1024)) and (b"\r\n\r\n" in data):
+    if b"\r\n\r\n" in data:
+        print("DATA:", data)
         request_line_headers, req_body = data.split(b"\r\n\r\n", maxsplit=1)
+        print("req line headers: ", request_line_headers)
+        print("req body: ", req_body)
 
         if request_line_headers:
             request_line, *request_headers_list = request_line_headers.split(b"\r\n")
@@ -31,6 +35,7 @@ def read_request(client_socket: socket.socket):
             if len(request_line_splitted) == 3:
                 method, url_path, _version = request_line_splitted
 
+    print("check 1")
     return method, url_path, req_headers, req_body
 
 
@@ -102,6 +107,10 @@ def route_request(
             else:
                 status_line = b"HTTP/1.1 500 Internal Server Error"
 
+    print("Status line", status_line)
+    print("Response headers", response_headers)
+    print("Response body", response_body)
+    print("Encoding", encoding)
     return status_line, response_headers, response_body, encoding
 
 
@@ -127,15 +136,23 @@ def build_reponse(
 
 
 def handle_client(client_socket: socket.socket, file_folder: str) -> None:
+    with client_socket:
+        print("client socket data", client_socket)
+        while True:
+            try:
+                data = client_socket.recv(4096)
+                if not data:
+                    break
+                method, url_path, req_headers, req_body = read_request(data)
+                print("Request headers:", req_headers)
+                status_line, res_headers, res_body, encoding = route_request(
+                    method, url_path, req_headers, req_body, file_folder=file_folder
+                )
+                response = build_reponse(status_line, res_headers, res_body, encoding)
 
-    method, url_path, req_headers, req_body = read_request(client_socket)
-    print("Request headers:", req_headers)
-    status_line, res_headers, res_body, encoding = route_request(
-        method, url_path, req_headers, req_body, file_folder=file_folder
-    )
-    response = build_reponse(status_line, res_headers, res_body, encoding)
-
-    client_socket.sendall(response)
+                client_socket.sendall(response)
+            except Exception:
+                break
 
 
 def main():
@@ -153,6 +170,7 @@ def main():
     while True:
         client_socket, client_adress = server_socket.accept()  # wait for client
         print("Client address: ", client_adress)
+        print("Client socket: ", client_socket)
         threading.Thread(
             target=handle_client, args=(client_socket, args.directory)
         ).start()
