@@ -14,10 +14,7 @@ def read_request(data: bytes):
     request_line = b""
     req_body = b""
     if b"\r\n\r\n" in data:
-        print("DATA:", data)
         request_line_headers, req_body = data.split(b"\r\n\r\n", maxsplit=1)
-        print("req line headers: ", request_line_headers)
-        print("req body: ", req_body)
 
         if request_line_headers:
             request_line, *request_headers_list = request_line_headers.split(b"\r\n")
@@ -35,7 +32,6 @@ def read_request(data: bytes):
             if len(request_line_splitted) == 3:
                 method, url_path, _version = request_line_splitted
 
-    print("check 1")
     return method, url_path, req_headers, req_body
 
 
@@ -57,22 +53,26 @@ def route_request(
     status_line = b"HTTP/1.1 404 Not Found"
     response_headers: dict[str, str] = {}
     response_body = b""
+
+    if req_headers.get(b"connection") == b"close":
+        response_headers |= {"Connection": "close"}
+
     if method == b"GET":
         if url_path == b"/":
             status_line = b"HTTP/1.1 200 OK"
-            response_headers = {}
+            response_headers |= {}
             response_body = b""
         elif url_path.startswith(b"/echo/"):
             status_line = b"HTTP/1.1 200 OK"
             to_echo = url_path[len(b"/echo/") :]
-            response_headers = {"Content-Type": "text/plain"}
+            response_headers |= {"Content-Type": "text/plain"}
             response_body = to_echo
         elif url_path == b"/user-agent":
             user_agent = req_headers.get(b"user-agent")
 
             if user_agent:
                 status_line = b"HTTP/1.1 200 OK"
-                response_headers = {"Content-Type": "text/plain"}
+                response_headers |= {"Content-Type": "text/plain"}
                 response_body = user_agent
         elif url_path.startswith(b"/files/") and file_folder:
             file_name = url_path[len(b"/files/") :].decode("utf-8")
@@ -83,7 +83,7 @@ def route_request(
                 with open(f"{file_folder}{file_name}", "r") as file:
                     content = file.read()
 
-                response_headers = {"Content-Type": "application/octet-stream"}
+                response_headers |= {"Content-Type": "application/octet-stream"}
                 response_body = content.encode("utf-8")
     elif method == b"POST":
         if url_path.startswith(b"/files/"):
@@ -100,17 +100,13 @@ def route_request(
 
                     if check_content == content:
                         status_line = b"HTTP/1.1 201 Created"
-                        response_headers = {}
+                        response_headers |= {}
                         response_body = b""
                     else:
                         status_line = b"HTTP/1.1 500 Internal Server Error"
             else:
                 status_line = b"HTTP/1.1 500 Internal Server Error"
 
-    print("Status line", status_line)
-    print("Response headers", response_headers)
-    print("Response body", response_body)
-    print("Encoding", encoding)
     return status_line, response_headers, response_body, encoding
 
 
@@ -151,6 +147,8 @@ def handle_client(client_socket: socket.socket, file_folder: str) -> None:
                 response = build_reponse(status_line, res_headers, res_body, encoding)
 
                 client_socket.sendall(response)
+                if req_headers.get(b"connection") == b"close":
+                    break
             except Exception:
                 break
 
